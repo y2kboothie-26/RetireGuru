@@ -29,7 +29,7 @@ def _retire_marker(fig, mode, retire_age):
                        font=dict(color=c["text2"], size=11), xanchor="left", yanchor="top", xshift=4)
 
 
-def fan_chart(ages, total_real, retire_age, mode):
+def fan_chart(ages, total_real, retire_age, mode, unit="today's dollars"):
     c = THEMES[mode]
     p = np.percentile(total_real, [10, 25, 50, 75, 90], axis=0)
     fig = go.Figure()
@@ -45,9 +45,9 @@ def fan_chart(ages, total_real, retire_age, mode):
              for i, a in enumerate(ages)]
     fig.data[-1].update(hovertext=hover, hoverinfo="text")
     _retire_marker(fig, mode, retire_age)
-    _money_axis(fig)
+    _money_axis(fig, unit.capitalize())
     fig.update_xaxes(title_text="Age")
-    return _layout(fig, mode, "Portfolio value across 10,000 simulated futures (today's dollars)", hovermode="x")
+    return _layout(fig, mode, f"Portfolio value across 10,000 simulated futures ({unit})", hovermode="x")
 
 
 def success_by_age(ages, curves: dict, mode, retire_age):
@@ -63,7 +63,7 @@ def success_by_age(ages, curves: dict, mode, retire_age):
                    hovermode="x unified")
 
 
-def ending_distribution(ending_real, mode):
+def ending_distribution(ending_real, mode, unit="today's dollars"):
     c = THEMES[mode]
     edges = [0, 1, 250e3, 500e3, 1e6, 2e6, 4e6, 8e6, np.inf]
     labels = ["Ran out", "$0–250k", "$250k–500k", "$500k–1M", "$1M–2M", "$2M–4M", "$4M–8M", "$8M+"]
@@ -74,7 +74,7 @@ def ending_distribution(ending_real, mode):
                            text=[f"{v:.0f}%" if v >= 1 else "" for v in counts], textposition="outside",
                            textfont=dict(color=c["text2"], size=11)))
     fig.update_yaxes(title_text="% of simulations", ticksuffix="%", rangemode="tozero")
-    return _layout(fig, mode, "What's left at the end of the plan (today's dollars)", legend=False)
+    return _layout(fig, mode, f"What's left at the end of the plan ({unit})", legend=False)
 
 
 def donut(labels, values, mode, title):
@@ -149,6 +149,33 @@ def metric_bars(names, values, mode, title, fmt="money", highlight_best="max"):
         fig.update_yaxes(**MONEY_TICK, rangemode="tozero")
     fig.update_xaxes(tickfont=dict(size=11))
     return _layout(fig, mode, title, legend=False, height=320)
+
+
+def return_heatmap(stock_cuts, bond_cuts, z, mode):
+    """Chance of success (%) when long-run stock/bond returns are lower than history."""
+    c = THEMES[mode]
+    if mode == "light":
+        scale = [[0, "#eaf3fe"], [0.5, "#6aabf1"], [1, "#0e3d7e"]]
+    else:
+        scale = [[0, "#14233a"], [0.5, "#1b64be"], [1, "#9dc8f7"]]
+    x = [f"Bonds −{b} pt" if b else "Bonds: history" for b in bond_cuts]
+    y = [f"Stocks −{s} pts" if s > 1 else (f"Stocks −{s} pt" if s else "Stocks: history") for s in stock_cuts]
+    zmin, zmax = float(np.min(z)), float(np.max(z))
+    fig = go.Figure(go.Heatmap(z=z, x=x, y=y, colorscale=scale, zmin=zmin, zmax=max(zmax, zmin + 1),
+                               xgap=2, ygap=2, showscale=False,
+                               hovertemplate="%{y}, %{x}: %{z:.1f}% chance of success<extra></extra>"))
+    mid = (zmin + zmax) / 2
+    for i, yl in enumerate(y):
+        for j, xl in enumerate(x):
+            v = z[i][j]
+            strong = v > mid
+            color = ("#ffffff" if strong else c["text"]) if mode == "light" else ("#0b0b0b" if strong else c["text"])
+            fig.add_annotation(x=xl, y=yl, text=f"<b>{v:.0f}%</b>", showarrow=False, font=dict(color=color, size=14))
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    fig.update_xaxes(side="top", showgrid=False)
+    fig = _layout(fig, mode, "Chance of success if long-run returns are lower", legend=False, height=330)
+    fig.update_layout(margin=dict(t=84))
+    return fig
 
 
 def lever_bars(labels, deltas, base, mode):

@@ -370,6 +370,7 @@ def simulate(plan: Plan, strategy: str, draws, record: bool = False):
         "estate_real": after_tax_estate,
         "lifetime_tax_real": tax_real.sum(axis=1) + irmaa_real.sum(axis=1),
         "ledger": ledger,
+        "price_index": idx.astype(np.float32),
         "_disc": disc,
     }
 

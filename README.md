@@ -9,8 +9,11 @@ and compares three withdrawal strategies, including bracket-filling Roth convers
 - **Tax-efficient Withdrawals:** conventional vs. proportional vs. tax-smart (Roth conversions) on the same market paths, plus taxes, RMDs, IRMAA and after-tax legacy.
 - **Year-by-Year:** a full ledger of one simulated future (pessimistic, median or optimistic), downloadable as CSV.
 - **Assumptions:** market data, correlations, 2026 tax brackets, IRMAA tiers, RMD table, Social Security rules and model limitations.
-- **Plan Explained & AI Assistant:** a plain-English summary, recommendations, tax tips and a Claude-powered Q&A assistant.
-- Light and dark mode, tooltips on every input, Print / Save as PDF (with an all-sections Report view).
+- **Plan Explained & Q&A:** a plain-English summary, recommendations, a tax timeline and built-in answers on Medicare, IRMAA, tax brackets, Social Security, Roth conversions and RMDs.
+- **Lower-return sensitivity:** chance of success when long-run stock and bond returns are 1-3 points below history.
+- A toggle to show every result in today's dollars or future (nominal) dollars.
+- Light and dark mode, tooltips on every input, comma-formatted dollar inputs, Print / Save as PDF (with an all-sections Report view).
+- No API keys or secrets needed.
 
 ## Run locally
 ```bash
@@ -21,15 +24,7 @@ streamlit run app.py
 ## Deploy on Streamlit Community Cloud
 1. Push this folder to a GitHub repository.
 2. Go to https://share.streamlit.io → **Create app** → choose the repository, branch `main`, main file `app.py`.
-3. (Optional, for the AI assistant) In **Advanced settings → Secrets**, add:
-   ```toml
-   ANTHROPIC_API_KEY = "sk-ant-..."
-   ```
-   Without a key, the app still works. Visitors can paste their own key into the assistant tab.
-
-> **Cost note:** if you add your own API key, every visitor's questions are billed to your Anthropic account.
-> The app limits each browser session to 25 questions. Set a monthly spend limit at console.anthropic.com, or leave
-> the secret empty so visitors use their own keys.
+3. Click **Deploy**. Every later push to `main` redeploys the app automatically.
 
 ## Project layout
 ```
@@ -39,8 +34,7 @@ core/tax.py          Vectorised federal/state/payroll tax and IRMAA calculations
 core/simulation.py   Monte Carlo engine and withdrawal strategies
 ui/theme.py          Light/dark palettes, page CSS and the Plotly layout
 ui/charts.py         Chart builders
-ui/content.py        Tooltips, tips and the plan narrative
-ui/assistant.py      AI assistant (Anthropic API, model claude-opus-5-5)
+ui/content.py        Tooltips, tips, Q&A and the plan narrative
 ```
 
 ## Disclaimer

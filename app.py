@@ -12,7 +12,7 @@ from core import assumptions as A
 from core.simulation import (ACCOUNTS, STRATEGIES, STRATEGY_SHORT, Plan, path_ledger,
                              percentile_path_index, run_all, simulate, draw_market,
                              social_security_real)
-from ui import assistant, charts, content
+from ui import charts, content
 from ui.content import HELP, money
 from ui.theme import THEMES, page_css
 
@@ -43,6 +43,48 @@ with st.sidebar:
     )
     st.caption("Tip: turn on **Report view** first to print every section. In the print dialog, choose "
                "'Save as PDF' and enable background graphics.")
+    TODAY = st.toggle("Show results in today's dollars", value=True, key="today_dollars",
+                      help="On: every result is shown in today's dollars (inflation removed), so amounts are "
+                           "comparable to what money buys now. Off: amounts are future (nominal) dollars, the "
+                           "numbers you would actually see on statements in that year.")
+UNIT = "today's dollars" if TODAY else "future dollars"
+UNIT_AXIS = "Today's dollars" if TODAY else "Future (nominal) dollars"
+
+# ---------------------------------------------------------------------------
+# Dollar inputs with thousands separators
+# ---------------------------------------------------------------------------
+MONEY_DEFAULTS = {"income": 150_000, "pretax_contrib": 23_500, "roth_contrib": 0, "expenses": 95_000,
+                  "ss_user": 3_000, "ss_spouse": 1_800, "net_wealth": 1_000_000}
+MONEY_ERRORS = []
+
+
+def _parse_money(s) -> float:
+    s = str(s).replace(",", "").replace("$", "").replace(" ", "").strip()
+    return float(s) if s else 0.0
+
+
+for _k, _d in MONEY_DEFAULTS.items():
+    _key = f"in_{_k}"
+    if _key not in st.session_state:
+        st.session_state[_key] = f"{_d:,.0f}"
+    else:
+        try:
+            st.session_state[_key] = f"{_parse_money(st.session_state[_key]):,.0f}"
+        except ValueError:
+            pass
+
+
+def money_input(container, label, k, help_text, max_value=100_000_000):
+    raw = container.text_input(label, key=f"in_{k}", help=help_text + " Type a number; commas and $ are optional.")
+    try:
+        v = _parse_money(raw)
+    except ValueError:
+        MONEY_ERRORS.append(f"'{label}' must be a dollar amount, like 150,000.")
+        return float(MONEY_DEFAULTS[k])
+    if v < 0 or v > max_value:
+        MONEY_ERRORS.append(f"'{label}' must be between $0 and ${max_value:,.0f}.")
+        return float(min(max(v, 0), max_value))
+    return v
 
 # ---------------------------------------------------------------------------
 # Inputs
@@ -62,11 +104,11 @@ with st.sidebar.form("inputs"):
     longevity_spouse = c2.number_input("Spouse plan to age", 60, 110, 90, help=HELP["longevity"])
 
     st.markdown("**2. Income & spending**")
-    income = st.number_input("Annual earned income, pre-tax ($)", 0, 10_000_000, int(D.income), step=5_000, help=HELP["income"])
+    income = money_input(st, "Annual earned income, pre-tax ($)", "income", HELP["income"], 10_000_000)
     c1, c2 = st.columns(2)
-    pretax_contrib = c1.number_input("401(k)/IRA contributions ($/yr)", 0, 200_000, int(D.pretax_contrib), step=500, help=HELP["pretax_contrib"])
-    roth_contrib = c2.number_input("Roth contributions ($/yr)", 0, 200_000, int(D.roth_contrib), step=500, help=HELP["roth_contrib"])
-    expenses = st.number_input("Annual living expenses, after-tax ($)", 0, 5_000_000, int(D.expenses), step=2_500, help=HELP["expenses"])
+    pretax_contrib = money_input(c1, "401(k)/IRA contributions ($/yr)", "pretax_contrib", HELP["pretax_contrib"], 200_000)
+    roth_contrib = money_input(c2, "Roth contributions ($/yr)", "roth_contrib", HELP["roth_contrib"], 200_000)
+    expenses = money_input(st, "Annual living expenses, after-tax ($)", "expenses", HELP["expenses"], 5_000_000)
     c1, c2 = st.columns(2)
     survivor_pct = c1.number_input("Survivor spending (%)", 40, 100, 75, step=5, help=HELP["survivor_pct"])
     state_rate = c2.number_input("State income tax (%)", 0.0, 15.0, 5.0, step=0.25, help=HELP["state_rate"])
@@ -74,14 +116,14 @@ with st.sidebar.form("inputs"):
     st.markdown("**3. Social Security**")
     claim_ages = list(range(62, 71))
     c1, c2 = st.columns(2)
-    ss_user = c1.number_input("Your benefit at FRA ($/mo)", 0, 6_000, int(D.ss_user_monthly), step=50, help=HELP["ss_benefit"])
+    ss_user = money_input(c1, "Your benefit at FRA ($/mo)", "ss_user", HELP["ss_benefit"], 10_000)
     ss_user_claim = c2.selectbox("Your claiming age", claim_ages, index=claim_ages.index(67), help=HELP["ss_claim"])
     c1, c2 = st.columns(2)
-    ss_spouse = c1.number_input("Spouse benefit at FRA ($/mo)", 0, 6_000, int(D.ss_spouse_monthly), step=50, help=HELP["ss_benefit"])
+    ss_spouse = money_input(c1, "Spouse benefit at FRA ($/mo)", "ss_spouse", HELP["ss_benefit"], 10_000)
     ss_spouse_claim = c2.selectbox("Spouse claiming age", claim_ages, index=claim_ages.index(67), help=HELP["ss_claim"])
 
     st.markdown("**4. Savings by account**")
-    net_wealth = st.number_input("Investable net worth ($)", 0, 100_000_000, int(D.net_wealth), step=25_000, help=HELP["net_wealth"])
+    net_wealth = money_input(st, "Investable net worth ($)", "net_wealth", HELP["net_wealth"], 500_000_000)
     c1, c2 = st.columns(2)
     m_cash = c1.number_input("Checking/savings %", 0, 100, 5, help=HELP["acct_mix"])
     m_tax = c2.number_input("Taxable brokerage %", 0, 100, 25, help=HELP["acct_mix"])
@@ -122,7 +164,7 @@ with st.sidebar:
                             format_func=lambda k: STRATEGY_SHORT[k], help=HELP["strategy"])
 
 # validation / normalisation
-errors = []
+errors = list(MONEY_ERRORS)
 acct_total = m_cash + m_tax + m_pre + m_roth
 alloc_total = a_stk + a_bnd + a_re + a_cash
 if acct_total == 0:
@@ -174,6 +216,34 @@ def ledger_cached(key: str, strategy: str, sim_index: int, _plan: Plan, _draws):
     return pd.DataFrame(path_ledger(_plan, strategy, _draws, sim_index))
 
 
+def _lower_returns(market, stock_cut_pts, bond_cut_pts):
+    m = list(market)
+    m[0] = (m[0][0] - stock_cut_pts / 100, m[0][1])
+    m[1] = (m[1][0] - bond_cut_pts / 100, m[1][1])
+    return tuple(m)
+
+
+STOCK_CUTS = [0, 1, 2, 3]
+BOND_CUTS = [0, 1, 2]
+
+
+@st.cache_data(max_entries=6, show_spinner=False)
+def return_grid_cached(key: str, strategy: str, _plan: Plan):
+    """Success rate and median ending wealth (today's and future $) with lower long-run returns."""
+    small = replace(_plan, n_sims=2_000)
+    succ = np.zeros((len(STOCK_CUTS), len(BOND_CUTS)))
+    end_real = np.zeros_like(succ)
+    end_nom = np.zeros_like(succ)
+    for i, sc in enumerate(STOCK_CUTS):
+        for j, bc in enumerate(BOND_CUTS):
+            p = replace(small, market=_lower_returns(small.market, sc, bc))
+            r = simulate(p, strategy, draw_market(p))
+            succ[i, j] = r["success"].mean() * 100
+            end_real[i, j] = np.median(r["ending_real"])
+            end_nom[i, j] = np.median(r["ending_real"] * r["price_index"][:, -1])
+    return succ, end_real, end_nom
+
+
 @st.cache_data(max_entries=6, show_spinner=False)
 def levers_cached(key: str, strategy: str, _plan: Plan):
     small = replace(_plan, n_sims=2_000)
@@ -187,6 +257,7 @@ def levers_cached(key: str, strategy: str, _plan: Plan):
         "Spend 10% less": replace(small, expenses=small.expenses * 0.9),
         "Claim Social Security at 70": replace(small, ss_user_claim=70, ss_spouse_claim=max(small.ss_spouse_claim, 70) if small.married else small.ss_spouse_claim),
         "Move 20% of stocks to bonds": replace(small, alloc=(stocks - shift, small.alloc[1] + shift, small.alloc[2], small.alloc[3])),
+        "Stocks & bonds earn 2 pts less": replace(small, market=_lower_returns(small.market, 2, 2)),
         "Retire 2 years earlier": replace(small, retire_age=max(small.age, small.retire_age - 2)),
         "Spend 10% more": replace(small, expenses=small.expenses * 1.1),
     }
@@ -197,8 +268,37 @@ PLAN_KEY = repr(plan)
 with st.spinner("Running 10,000 simulations for each strategy…"):
     draws, RES = run_cached(PLAN_KEY, plan)
     BASE_RATE, LEVERS = levers_cached(PLAN_KEY, strategy, plan)
+    GRID = return_grid_cached(PLAN_KEY, strategy, plan)
 
 R = RES[strategy]
+IDX = R["price_index"]  # cumulative inflation per simulation, shape (N, Y+1); same for every strategy
+
+
+def bal(a):
+    """Balances at the start of each age (N, Y+1): today's or future dollars."""
+    return a if TODAY else a * IDX
+
+
+def flow(a):
+    """Yearly amounts (N, Y): today's or future dollars."""
+    return a if TODAY else a * IDX[:, :-1]
+
+
+def ending(r):
+    return r["ending_real"] if TODAY else r["ending_real"] * IDX[:, -1]
+
+
+def estate(r):
+    return r["estate_real"] if TODAY else r["estate_real"] * IDX[:, -1]
+
+
+def lifetime_tax(r):
+    return r["lifetime_tax_real"] if TODAY else flow(r["tax_real"] + r["irmaa_real"]).sum(axis=1)
+
+
+def ledger_dollars(led: pd.DataFrame, col: str):
+    """A ledger column (nominal) in the chosen units."""
+    return led[col] / led["Price index"] if TODAY else led[col]
 Y = plan.years
 AGES = np.arange(plan.age, plan.age + Y + 1)
 YEAR_AGES = AGES[:-1]
@@ -288,17 +388,17 @@ def tab_results():
     succ = R["success"].mean() * 100
     fails = R["fail_age"][~np.isinf(R["fail_age"])]
     st.markdown(f"Showing the **{STRATEGY_SHORT[strategy]}** withdrawal strategy. "
-                "All dollar amounts are in today's dollars unless noted.")
+                f"All dollar amounts are in **{UNIT}** (switch in the sidebar).")
     tiles([
         ("Chance of success", f"{succ:.0f}%", f"Money lasts to age {plan.longevity_user} in {int(R['success'].sum()):,} of 10,000 futures",
          "Share of simulations where savings cover every year's spending and taxes through the end of the plan. "
          "80-90% is a common target; 100% usually means you could spend more.", success_status(succ)),
-        ("Median ending wealth", money(np.median(R["ending_real"])), "Typical outcome at the end of the plan",
-         "Half of the simulated futures end above this amount and half below, in today's dollars.", None),
-        ("Poor-market outcome", money(np.percentile(R["ending_real"], 10)), "10th percentile ending wealth",
+        ("Median ending wealth", money(np.median(ending(R))), f"Typical outcome at the end of the plan, {UNIT}",
+         f"Half of the simulated futures end above this amount and half below, in {UNIT}.", None),
+        ("Poor-market outcome", money(np.percentile(ending(R), 10)), f"10th percentile ending wealth, {UNIT}",
          "Only 1 in 10 simulated futures ends below this amount. A useful stress test.", None),
-        ("Lifetime taxes (median)", money(np.median(R["lifetime_tax_real"])), "Federal + state + IRMAA, today's $",
-         "Total income taxes and Medicare IRMAA surcharges from now to the end of the plan, in today's dollars. "
+        ("Lifetime taxes (median)", money(np.median(lifetime_tax(R))), f"Federal + state + IRMAA, {UNIT}",
+         f"Total income taxes and Medicare IRMAA surcharges from now to the end of the plan, in {UNIT}. "
          "Payroll taxes are not included.", None),
         ("If money runs out", f"Age {np.median(fails):.0f}" if len(fails) else "Never",
          f"Median age in the {len(fails):,} futures that fall short" if len(fails) else "No simulated future ran out",
@@ -307,7 +407,7 @@ def tab_results():
 
     c1, c2 = st.columns([3, 2])
     with c1:
-        plot(charts.fan_chart(AGES, R["total_real"], plan.retire_age, MODE))
+        plot(charts.fan_chart(AGES, bal(R["total_real"]), plan.retire_age, MODE, UNIT))
         st.caption("The dark line is the median path. Shaded bands show the middle 50% and 80% of outcomes. "
                    "Wider bands mean more uncertainty.")
     with c2:
@@ -319,7 +419,7 @@ def tab_results():
     with c1:
         led = ledger_for(strategy, 50)
         ret = led[led["Age"] >= plan.retire_age]
-        dfl = ret["Price index"]
+        dfl = ret["Price index"] if TODAY else 1.0
         series = {
             "Social Security": ret["Social Security"] / dfl,
             "RMDs": ret["RMD"] / dfl,
@@ -328,12 +428,37 @@ def tab_results():
             "From checking/savings": ret["From checking/savings"] / dfl,
             "From Roth": ret["From Roth"] / dfl,
         }
-        plot(charts.stacked_bars(ret["Age"], series, MODE, "Where retirement income comes from (median future)"))
+        plot(charts.stacked_bars(ret["Age"], series, MODE, "Where retirement income comes from (median future)",
+                                 ytitle=UNIT_AXIS))
         st.caption("Each bar is one year of cash flow in the median simulated future: Social Security, required "
                    "distributions and withdrawals by account, which together pay for spending and taxes.")
     with c2:
         plot(charts.lever_bars(list(LEVERS), list(LEVERS.values()), BASE_RATE, MODE))
         st.caption("Each bar re-runs the plan (2,000 simulations) with one change. Green helps, red hurts.")
+
+    st.markdown("##### What if future returns are lower than history?")
+    succ_g, end_real_g, end_nom_g = GRID
+    end_g = end_real_g if TODAY else end_nom_g
+    c1, c2 = st.columns([3, 2])
+    with c1:
+        plot(charts.return_heatmap(STOCK_CUTS, BOND_CUTS, succ_g, MODE))
+    with c2:
+        st.markdown(
+            f"Many forecasters expect the next decades to earn less than the last century did, because stock prices "
+            f"are high relative to earnings and starting bond yields set future bond returns. Each cell re-runs the plan "
+            f"with stock and bond average returns cut by the amounts shown (history: stocks "
+            f"{plan.market[0][0]:.1%}, bonds {plan.market[1][0]:.1%})."
+        )
+        worst = succ_g[-1, -1]
+        st.markdown(
+            f"- **History:** {succ_g[0, 0]:.0f}% chance of success, median ending wealth {money(end_g[0, 0])}.\n"
+            f"- **Stocks −2, bonds −1:** {succ_g[2, 1]:.0f}%, median ending wealth {money(end_g[2, 1])}.\n"
+            f"- **Stocks −3, bonds −2:** {worst:.0f}%, median ending wealth {money(end_g[-1, -1])}."
+        )
+        if worst < 80:
+            st.markdown("If you want a plan that holds up even with lower returns, look at the levers above: "
+                        "spending a little less, working a little longer or delaying Social Security.")
+        st.caption(f"2,000 simulations per cell; ending wealth in {UNIT}.")
 
     c1, c2, c3 = st.columns(3)
     with c1:
@@ -341,7 +466,7 @@ def tab_results():
     with c2:
         plot(charts.donut(ACCOUNTS, plan.balances, MODE, "Savings by account"))
     with c3:
-        plot(charts.ending_distribution(R["ending_real"], MODE))
+        plot(charts.ending_distribution(ending(R), MODE, UNIT))
 
 
 # ---------------------------------------------------------------------------
@@ -358,16 +483,16 @@ def tab_withdrawals():
         rows.append({
             "Strategy": STRATEGIES[s],
             "Chance of success": r["success"].mean(),
-            "Lifetime taxes (median)": np.median(r["lifetime_tax_real"]),
-            "IRMAA surcharges (median)": np.median(r["irmaa_real"].sum(1)),
-            "Roth converted (median)": np.median(r["conv_real"].sum(1)),
-            "Ending wealth (median)": np.median(r["ending_real"]),
-            "After-tax legacy (median)": np.median(r["estate_real"]),
+            "Lifetime taxes (median)": np.median(lifetime_tax(r)),
+            "IRMAA surcharges (median)": np.median(flow(r["irmaa_real"]).sum(1)),
+            "Roth converted (median)": np.median(flow(r["conv_real"]).sum(1)),
+            "Ending wealth (median)": np.median(ending(r)),
+            "After-tax legacy (median)": np.median(estate(r)),
         })
     df = pd.DataFrame(rows)
     st.html(html_table(df, money_cols=df.columns[2:], pct_cols=["Chance of success"]))
     st.caption(f"After-tax legacy counts pre-tax balances at {int(100*0.76)}% (heirs pay about 24% tax on inherited IRAs) "
-               "and taxable and Roth balances at full value (taxable accounts get a step-up in basis at death). Today's dollars.")
+               f"and taxable and Roth balances at full value (taxable accounts get a step-up in basis at death). Amounts in {UNIT}.")
 
     c1, c2, c3 = st.columns(3)
     with c1:
@@ -381,24 +506,27 @@ def tab_withdrawals():
     ages_r = YEAR_AGES[ret_mask]
     c1, c2 = st.columns(2)
     with c1:
-        series = {STRATEGY_SHORT[s]: np.median(RES[s]["tax_real"], axis=0)[ret_mask] for s in STRATEGIES}
-        plot(charts.lines(ages_r, series, MODE, "Annual income taxes in retirement (median)", retire_age=RMD_AGE))
+        series = {STRATEGY_SHORT[s]: np.median(flow(RES[s]["tax_real"]), axis=0)[ret_mask] for s in STRATEGIES}
+        plot(charts.lines(ages_r, series, MODE, "Annual income taxes in retirement (median)", ytitle=UNIT_AXIS,
+                          retire_age=RMD_AGE))
         st.caption(f"The dotted line marks RMD age ({RMD_AGE}). Conversions pay some tax early, at lower rates, "
                    "to shrink the taxes that RMDs force later.")
     with c2:
-        series = {STRATEGY_SHORT[s]: np.median(RES[s]["pretax_real"], axis=0)[:-1][ret_mask] for s in STRATEGIES}
-        plot(charts.lines(ages_r, series, MODE, "Pre-tax IRA/401(k) balance (median)", retire_age=RMD_AGE))
+        series = {STRATEGY_SHORT[s]: np.median(bal(RES[s]["pretax_real"]), axis=0)[:-1][ret_mask] for s in STRATEGIES}
+        plot(charts.lines(ages_r, series, MODE, "Pre-tax IRA/401(k) balance (median)", ytitle=UNIT_AXIS,
+                          retire_age=RMD_AGE))
         st.caption("A large pre-tax balance at RMD age means large forced withdrawals and higher brackets later.")
 
     c1, c2 = st.columns(2)
     with c1:
         b = RES["bracket"]
-        series = {"Roth conversions": np.median(b["conv_real"], axis=0)[ret_mask],
-                  "RMDs": np.median(b["rmd_real"], axis=0)[ret_mask]}
-        plot(charts.grouped_bars(ages_r, series, MODE, "Tax-smart strategy: conversions now, smaller RMDs later"))
+        series = {"Roth conversions": np.median(flow(b["conv_real"]), axis=0)[ret_mask],
+                  "RMDs": np.median(flow(b["rmd_real"]), axis=0)[ret_mask]}
+        plot(charts.grouped_bars(ages_r, series, MODE, "Tax-smart strategy: conversions now, smaller RMDs later",
+                                 ytitle=UNIT_AXIS))
     with c2:
-        series = {STRATEGY_SHORT[s]: RES[s]["irmaa_real"].mean(axis=0)[ret_mask] for s in STRATEGIES}
-        plot(charts.lines(ages_r, series, MODE, "Medicare IRMAA surcharges (average per year)"))
+        series = {STRATEGY_SHORT[s]: flow(RES[s]["irmaa_real"]).mean(axis=0)[ret_mask] for s in STRATEGIES}
+        plot(charts.lines(ages_r, series, MODE, "Medicare IRMAA surcharges (average per year)", ytitle=UNIT_AXIS))
         st.caption("IRMAA is an extra Medicare premium for higher-income retirees, based on income two years earlier.")
 
     st.markdown("##### Withdrawals by account in the median future")
@@ -406,7 +534,7 @@ def tab_withdrawals():
     for col, s in zip((c1, c2), ("conventional", "bracket")):
         led = ledger_for(s, 50)
         ret = led[led["Age"] >= plan.retire_age]
-        dfl = ret["Price index"]
+        dfl = ret["Price index"] if TODAY else 1.0
         series = {
             "Checking/savings": ret["From checking/savings"] / dfl,
             "Taxable": ret["From taxable"] / dfl,
@@ -415,7 +543,7 @@ def tab_withdrawals():
             "Roth conversion": ret["Roth conversion"] / dfl,
         }
         with col:
-            plot(charts.stacked_bars(ret["Age"], series, MODE, STRATEGY_SHORT[s]))
+            plot(charts.stacked_bars(ret["Age"], series, MODE, STRATEGY_SHORT[s], ytitle=UNIT_AXIS))
 
     st.markdown("##### Ways to cut your lifetime tax bill")
     cols = st.columns(2)
@@ -435,23 +563,21 @@ MONEY_COLS = ["Wages", "Pre-tax 401k contrib.", "Social Security", "RMD", "Roth 
 
 
 def tab_table():
-    c1, c2, c3 = st.columns([2, 2, 2])
+    c1, c2 = st.columns(2)
     strat = c1.selectbox("Strategy", list(STRATEGIES), index=list(STRATEGIES).index(strategy),
                          format_func=lambda k: STRATEGY_SHORT[k], key="tbl_strat")
     scen = c2.selectbox("Market scenario", ["Median (50th percentile)", "Pessimistic (10th percentile)",
                                             "Optimistic (90th percentile)"], key="tbl_scen",
                         help="Picks the single simulated future whose ending wealth sits at this percentile, "
                              "and shows every number in it.")
-    units = c3.selectbox("Show amounts in", ["Future (nominal) dollars", "Today's dollars"], key="tbl_units",
-                         help="Nominal dollars are what you would actually see in that year. Today's dollars remove inflation.")
     pct = {"Median": 50, "Pessimistic": 10, "Optimistic": 90}[scen.split(" ")[0]]
     led = ledger_for(strat, pct).copy()
-    if units.startswith("Today"):
+    if TODAY:
         for col in MONEY_COLS:
-            if col != "Total (today's $)":
+            if col not in ("Total (nominal)", "Total (today's $)"):
                 led[col] = led[col] / led["Price index"]
+    st.caption(f"Amounts in **{UNIT}** (switch in the sidebar). The last two columns always show both.")
     show = led.drop(columns=["Price index"] + ([] if plan.married else ["Spouse age"]))
-    show["Marginal bracket"] = show["Marginal bracket"]
     row_class = ["rg-fail" if v > 1 else "" for v in led["Shortfall"]]
     st.html(html_table(show, money_cols=MONEY_COLS, pct_cols=["Marginal bracket", "Portfolio return", "Inflation"],
                        row_class=row_class))
@@ -460,8 +586,8 @@ def tab_table():
     st.download_button("⬇️ Download this table (CSV)", show.to_csv(index=False).encode(),
                        file_name=f"retireguru_{strat}_{pct}th.csv", mime="text/csv")
 
-    st.markdown("##### Range of outcomes every 5 years (today's dollars)")
-    tr = R["total_real"]
+    st.markdown(f"##### Range of outcomes every 5 years ({UNIT})")
+    tr = bal(R["total_real"])
     pick = list(range(0, Y + 1, 5)) + ([Y] if Y % 5 else [])
     summ = pd.DataFrame({
         "Age": [int(AGES[t]) for t in pick],
@@ -573,33 +699,11 @@ def tab_assumptions():
 
 
 # ---------------------------------------------------------------------------
-# Tab 5 – Plan explained + assistant
+# Tab 5 – Plan explained + Q&A
 # ---------------------------------------------------------------------------
 
-def plan_context_text() -> str:
-    lines = [
-        f"Filing status: {plan.filing}. Age {plan.age}" + (f", spouse {plan.spouse_age}" if plan.married else "") + f". Start year {plan.current_year}.",
-        f"Retire at {plan.retire_age}; plan to age {plan.longevity_user}" + (f" (spouse {plan.longevity_spouse})" if plan.married else "") + ".",
-        f"Earned income ${plan.income:,.0f}/yr; 401k ${plan.pretax_contrib:,.0f}/yr; Roth ${plan.roth_contrib:,.0f}/yr.",
-        f"Living expenses ${plan.expenses:,.0f}/yr after tax (today's $). State tax {plan.state_rate:.1%}.",
-        f"Social Security at FRA: you ${plan.ss_user_monthly:,.0f}/mo claiming at {plan.ss_user_claim}"
-        + (f"; spouse ${plan.ss_spouse_monthly:,.0f}/mo claiming at {plan.ss_spouse_claim}" if plan.married else "") + ".",
-        f"Savings ${plan.net_wealth:,.0f}: " + ", ".join(f"{a} ${b:,.0f}" for a, b in zip(ACCOUNTS, plan.balances)) + ".",
-        "Asset mix: " + ", ".join(f"{a} {w:.0%}" for a, w in zip(["stocks", "bonds", "real estate", "cash"], plan.alloc)) + ".",
-        f"RMDs start at {RMD_AGE}. Roth conversion target bracket {plan.conv_rate:.0%}; IRMAA guard {'on' if plan.irmaa_guard else 'off'}.",
-        "Results (today's dollars, 10,000 simulations):",
-    ]
-    for s in STRATEGIES:
-        r = RES[s]
-        lines.append(f"- {STRATEGY_SHORT[s]}: success {r['success'].mean():.1%}, median ending ${np.median(r['ending_real']):,.0f}, "
-                     f"10th pct ending ${np.percentile(r['ending_real'], 10):,.0f}, median lifetime tax ${np.median(r['lifetime_tax_real']):,.0f}, "
-                     f"median Roth converted ${np.median(r['conv_real'].sum(1)):,.0f}, median after-tax legacy ${np.median(r['estate_real']):,.0f}.")
-    lines.append("Sensitivity (change in success, percentage points): " + "; ".join(f"{k} {v:+.1f}" for k, v in LEVERS.items()))
-    return "\n".join(lines)
-
-
-def tab_explain(include_chat=True):
-    for heading, body in content.plan_narrative(plan, R, RES, SS_U, SS_S, LEVERS):
+def tab_explain():
+    for heading, body in content.plan_narrative(plan, R, RES, SS_U, SS_S, LEVERS, end_vals=ending(R), unit=UNIT):
         st.markdown(f"##### {heading}")
         st.markdown(body)
 
@@ -620,9 +724,13 @@ def tab_explain(include_chat=True):
     for i, (t, body) in enumerate(content.THEMES):
         with cols[i % 2]:
             card(t, body)
-    if include_chat:
-        st.divider()
-        assistant.render(plan_context_text())
+
+    st.markdown("##### Retirement Q&A: Medicare, taxes and Social Security")
+    st.caption("Quick answers to common questions. Figures are 2026 values; check IRS.gov, SSA.gov and Medicare.gov "
+               "for your exact situation.")
+    for q, a in content.FAQ:
+        with st.expander(q, expanded=report_view):
+            st.markdown(a)
 
 
 # ---------------------------------------------------------------------------
@@ -633,16 +741,13 @@ SECTIONS = [
     ("💸 Tax-efficient Withdrawals", tab_withdrawals),
     ("📅 Year-by-Year", tab_table),
     ("📚 Assumptions", tab_assumptions),
-    ("🧠 Plan Explained & AI Assistant", tab_explain),
+    ("🧠 Plan Explained & Q&A", tab_explain),
 ]
 
 if report_view:
     for title, fn in SECTIONS:
         st.markdown(f"## {title}")
-        if fn is tab_explain:
-            fn(include_chat=False)
-        else:
-            fn()
+        fn()
         st.divider()
 else:
     tabs = st.tabs([t for t, _ in SECTIONS])

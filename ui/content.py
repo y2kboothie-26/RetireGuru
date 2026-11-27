@@ -102,12 +102,14 @@ THEMES = [
 ]
 
 
-def plan_narrative(plan, res_main, res_all, ss_u, ss_s, levers) -> list[tuple[str, str]]:
+def plan_narrative(plan, res_main, res_all, ss_u, ss_s, levers, end_vals=None,
+                   unit="today's dollars") -> list[tuple[str, str]]:
     """Return (heading, markdown) sections describing the plan in plain English."""
     succ = res_main["success"].mean() * 100
     retire_years = plan.longevity_user - plan.retire_age
-    p50_end = np.median(res_main["ending_real"])
-    p10_end = np.percentile(res_main["ending_real"], 10)
+    end_vals = res_main["ending_real"] if end_vals is None else end_vals
+    p50_end = np.median(end_vals)
+    p10_end = np.percentile(end_vals, 10)
     fails = res_main["fail_age"][~np.isinf(res_main["fail_age"])]
     rmd_age = A.rmd_start_age(plan.birth_year)
     bal = plan.balances
@@ -128,7 +130,7 @@ def plan_narrative(plan, res_main, res_all, ss_u, ss_s, levers) -> list[tuple[st
                    "The levers below show what helps most.")
     out.append(("The big picture", verdict + f"\n\nYou plan to retire at {plan.retire_age} and fund about "
                 f"{retire_years} years of retirement, spending {money(plan.expenses)} a year in today's dollars. "
-                f"In a typical (median) future you would end with {money(p50_end)} in today's dollars; in a poor "
+                f"In a typical (median) future you would end with {money(p50_end)} in {unit}; in a poor "
                 f"market (10th percentile) you would end with {money(p10_end)}."
                 + (f" In the futures that fall short, the money typically runs out around age {np.median(fails):.0f}."
                    if len(fails) else "")))
@@ -159,6 +161,60 @@ def plan_narrative(plan, res_main, res_all, ss_u, ss_s, levers) -> list[tuple[st
         out.append(("Most effective change", f"Of the changes tested, **{best[0].lower()}** moves your chance of success "
                     f"the most ({best[1]:+.1f} percentage points)."))
     return out
+
+
+FAQ = [
+    ("Medicare basics: what are Parts A, B, D and Medigap?",
+     "- **Part A** (hospital) is free for most people with 10+ years of work.\n"
+     "- **Part B** (doctors, outpatient) costs a monthly premium ($202.90 standard in 2026), more with IRMAA.\n"
+     "- **Part D** covers prescriptions through private plans; the 2026 out-of-pocket drug cap is about $2,100.\n"
+     "- **Medigap** fills Original Medicare's gaps; **Medicare Advantage (Part C)** replaces A/B/D with one private plan.\n"
+     "- Enrol in the 7-month window around your 65th birthday to avoid lifetime late penalties, unless you have "
+     "qualifying employer coverage."),
+    ("What is IRMAA and how do I avoid it?",
+     "IRMAA (Income-Related Monthly Adjustment Amount) is an extra charge on Parts B and D for higher incomes. "
+     "It uses your MAGI from **two years earlier**, so income at 63 sets premiums at 65. The first tier starts above "
+     "$109,000 (single) / $218,000 (joint) in 2026, and crossing a threshold by $1 costs the whole tier. "
+     "Ways to manage it: spread Roth conversions over several years, keep a cushion below thresholds, use QCDs for "
+     "giving, harvest gains carefully, and file form SSA-44 after a life-changing event such as retirement."),
+    ("How do federal tax brackets work?",
+     "Brackets are marginal: each rate applies only to income inside that band. In 2026, a married couple pays 10% on "
+     "the first $24,800 of taxable income, 12% up to $100,800, 22% up to $211,400 and 24% up to $403,550. Taxable "
+     "income is income after the standard deduction ($32,200 joint, plus extra for those 65+). Long-term gains and "
+     "qualified dividends sit on top of ordinary income and are taxed at 0%, 15% or 20%."),
+    ("When should I claim Social Security?",
+     "You can claim from 62 to 70. Claiming at 62 cuts your benefit by about 30% for life; waiting from full "
+     "retirement age (67 for anyone born 1960 or later) to 70 adds 8% a year. Delaying usually pays if you expect to "
+     "live past the early 80s, and it matters most for the higher earner in a couple because the survivor keeps the "
+     "larger benefit. Claiming earlier can make sense with poor health or no other savings to bridge the gap."),
+    ("How is Social Security taxed?",
+     "Up to 85% of benefits can be taxable. The share depends on 'provisional income': your other income plus half "
+     "of your benefits. Above $32,000 (joint) / $25,000 (single), part becomes taxable, and above $44,000 / $34,000 "
+     "up to 85% does. These thresholds have never been raised for inflation."),
+    ("Should I do Roth conversions?",
+     "A Roth conversion moves money from a pre-tax IRA to a Roth IRA; you pay income tax now, and the money then grows "
+     "and comes out tax-free with no RMDs. It tends to pay off when your tax rate now is lower than it will be later: "
+     "typically in the years between retirement and Social Security/RMDs, or when a large pre-tax balance will force "
+     "big RMDs. Pay the tax from taxable savings, stay below the next bracket and IRMAA cliffs, and remember "
+     "each conversion has its own 5-year clock for penalty-free withdrawal of converted amounts before 59½."),
+    ("What are RMDs?",
+     "Required minimum distributions force withdrawals from pre-tax IRAs and 401(k)s each year starting at 73 "
+     "(born 1951-1959) or 75 (born 1960+). The amount is the prior year-end balance divided by an IRS life-expectancy "
+     "factor (26.5 at 73, so about 3.8%, rising each year). Missing one costs a 25% penalty (10% if fixed quickly). "
+     "Roth IRAs have no RMDs for the original owner."),
+    ("What is a qualified charitable distribution (QCD)?",
+     "From age 70½ you can send up to about $108,000 a year (2025 limit, indexed) directly from an IRA to charity. "
+     "It counts toward your RMD but is left out of income, which lowers your tax, the taxable share of Social "
+     "Security and IRMAA. It beats donating cash if you take the standard deduction."),
+    ("What is sequence-of-returns risk?",
+     "Two retirees with the same average return can end very differently if one hits a crash early, because "
+     "withdrawals during a downturn lock in losses. Defences: a cash or bond buffer of 1-2 years of spending, "
+     "flexible spending after bad years, and working or delaying Social Security a little longer."),
+    ("What happens to taxes when a spouse dies?",
+     "From the year after death, the survivor usually files as Single: brackets and IRMAA thresholds roughly halve, "
+     "while income often falls by only one Social Security check. This 'widow's penalty' is a strong reason to do "
+     "Roth conversions while both spouses are alive."),
+]
 
 
 def assumption_rows(plan):
